@@ -41,6 +41,7 @@
     border: 1px solid var(--line); border-radius: 8px;
   }
   input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input.bad { border-color: var(--warn); outline: 2px solid var(--warn); outline-offset: 1px; }
   .divider { border-top: 1px solid var(--line); margin: 8px 0; }
   .total { display: flex; justify-content: space-between; font-weight: 700; font-size: 1.1rem; }
   .status { font-weight: 700; margin-bottom: 8px; }
@@ -119,18 +120,24 @@ function solve(den, cnt, target) {
   const f = new Array(n + 1);
   f[n] = new Int32Array(target + 1).fill(INF);
   f[n][0] = 0;
+  // Sliding-window queue (positions and values) so big tills stay fast
+  const qj = new Int32Array(target + 1), qv = new Int32Array(target + 1);
   for (let i = n - 1; i >= 0; i--) {
     const next = f[i + 1], d = den[i], c = cnt[i];
     if (c === 0) { f[i] = next; continue; }
     const cur = new Int32Array(target + 1);
-    for (let a = 0; a <= target; a++) {
-      let best = next[a];
-      const maxK = Math.min(c, Math.floor(a / d));
-      for (let k = 1; k <= maxK; k++) {
-        const v = next[a - k * d];
-        if (v < INF && v + k < best) best = v + k;
+    for (let r = 0; r < d && r <= target; r++) {
+      let head = 0, tail = 0;
+      for (let j = 0, a = r; a <= target; j++, a += d) {
+        const v = next[a];
+        if (v < INF) {
+          const g = v - j;
+          while (tail > head && qv[tail - 1] >= g) tail--;
+          qj[tail] = j; qv[tail] = g; tail++;
+        }
+        while (tail > head && qj[head] < j - c) head++;
+        cur[a] = tail > head ? qv[head] + j : INF;
       }
-      cur[a] = best;
     }
     f[i] = cur;
   }
@@ -168,23 +175,42 @@ DENOMS.forEach((d, i) => {
   rowsEl.appendChild(row);
 });
 
+// A count must be blank or a whole number. Anything else is flagged, not guessed at.
 function readCount(i) {
-  const n = parseInt(document.getElementById("d" + i).value, 10);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  const el = document.getElementById("d" + i);
+  const s = el.value.trim();
+  const ok = s === "" || /^\d{1,6}$/.test(s);
+  el.classList.toggle("bad", !ok);
+  return ok ? (s === "" ? 0 : parseInt(s, 10)) : NaN;
+}
+
+// Float accepts things like 600, 600.50, $600 or 1,000. Returns cents, or NaN if invalid.
+function readFloat() {
+  const s = floatEl.value.replace(/[$,\s]/g, "");
+  const ok = /^\d{1,6}(\.\d{1,2})?$/.test(s);
+  const cents = ok ? Math.round(parseFloat(s) * 100) : NaN;
+  const valid = ok && cents % UNIT === 0;
+  floatEl.classList.toggle("bad", !valid);
+  return valid ? cents : NaN;
 }
 
 function update() {
   const counts = DENOMS.map((_, i) => readCount(i));
+  const badCount = counts.some(Number.isNaN);
   let total = 0;
   DENOMS.forEach((d, i) => {
-    const sub = counts[i] * d.cents;
-    total += sub;
-    document.getElementById("s" + i).textContent = money(sub);
+    const sub = Number.isNaN(counts[i]) ? NaN : counts[i] * d.cents;
+    if (!Number.isNaN(sub)) total += sub;
+    document.getElementById("s" + i).textContent = Number.isNaN(sub) ? "?" : money(sub);
   });
-  totalEl.textContent = money(total);
+  totalEl.textContent = badCount ? "?" : money(total);
 
-  const floatCents = Math.round(parseFloat(floatEl.value) * 100);
-  if (!Number.isFinite(floatCents) || floatCents < 0 || floatCents % UNIT !== 0) {
+  const floatCents = readFloat();
+  if (badCount) {
+    resultEl.innerHTML = `<div class="status warn">Check the highlighted box. Counts must be whole numbers.</div>`;
+    return;
+  }
+  if (Number.isNaN(floatCents)) {
     resultEl.innerHTML = `<div class="status warn">Enter a valid float amount (to the nearest 5c).</div>`;
     return;
   }
@@ -202,8 +228,8 @@ function update() {
     resultEl.innerHTML = `<div class="status good">Till is exactly on the float. Nothing to pull.</div>`;
     return;
   }
-  if (excess / UNIT > 4000000) {
-    resultEl.innerHTML = `<div class="status warn">That total looks too large. Check the counts.</div>`;
+  if (excess > 5000000) { // more than $50,000 over the float is almost certainly a typo
+    resultEl.innerHTML = `<div class="status warn">That's more than $50,000 over the float. Check the counts.</div>`;
     return;
   }
 
