@@ -28,9 +28,15 @@
     border-radius: 12px; padding: 14px; margin-bottom: 12px;
   }
   .row {
-    display: grid; grid-template-columns: 64px 1fr 96px;
-    gap: 10px; align-items: center; padding: 4px 0;
+    display: grid; grid-template-columns: 52px 1fr 1fr 88px;
+    gap: 8px; align-items: center; padding: 4px 0;
   }
+  .row .wide { grid-column: span 2; }
+  .row.head { color: var(--muted); font-size: 0.8rem; padding: 8px 0 0; }
+  .row.head span { text-align: right; padding-right: 10px; }
+  .row.head .name { text-align: left; font-weight: 700; color: var(--text); font-size: 0.9rem; }
+  .row label small { display: block; color: var(--muted); font-size: 0.7rem; line-height: 1; }
+  li small { display: block; color: var(--muted); font-size: 0.8rem; }
   .row .sub { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
   .floatrow { display: flex; align-items: center; gap: 10px; }
   .floatrow label { flex: 1; font-weight: 600; }
@@ -95,12 +101,13 @@ const DENOMS = [
   { label: "$20",  cents: 2000 },
   { label: "$10",  cents: 1000 },
   { label: "$5",   cents: 500 },
-  { label: "$2",   cents: 200 },
-  { label: "$1",   cents: 100 },
-  { label: "50c",  cents: 50 },
-  { label: "20c",  cents: 20 },
-  { label: "10c",  cents: 10 },
-  { label: "5c",   cents: 5 }
+  // Coins: `stack` is how many coins come in one stack of change. Edit these if your stacks differ.
+  { label: "$2",   cents: 200, stack: 25 },
+  { label: "$1",   cents: 100, stack: 20 },
+  { label: "50c",  cents: 50,  stack: 20 },
+  { label: "20c",  cents: 20,  stack: 20 },
+  { label: "10c",  cents: 10,  stack: 40 },
+  { label: "5c",   cents: 5,   stack: 40 }
 ];
 const UNIT = 5; // everything is worked out in 5c units so the maths stays in whole numbers
 
@@ -165,19 +172,33 @@ const resultEl = document.getElementById("result");
 const totalEl = document.getElementById("total");
 const floatEl = document.getElementById("float");
 
+// Each note gets one box (d0, d1, ...). Each coin gets two: stacks (k5, k6, ...) and loose (d5, d6, ...).
+const box = (id, cls, label) =>
+  `<input id="${id}" class="${cls}" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="0" autocomplete="off" aria-label="${label}">`;
+function addHead(name, colA, colB) {
+  const row = document.createElement("div");
+  row.className = "row head";
+  row.innerHTML = `<span class="name">${name}</span><span>${colA}</span><span>${colB}</span><span></span>`;
+  rowsEl.appendChild(row);
+}
 DENOMS.forEach((d, i) => {
+  if (i === 0) addHead("Notes", "", "Count");
+  if (d.stack && !DENOMS[i - 1].stack) addHead("Coins", "Stacks", "Loose");
   const row = document.createElement("div");
   row.className = "row";
-  row.innerHTML =
-    `<label for="d${i}">${d.label}</label>` +
-    `<input id="d${i}" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="0" autocomplete="off">` +
-    `<span class="sub" id="s${i}">$0.00</span>`;
+  row.innerHTML = d.stack
+    ? `<label for="k${i}">${d.label}<small>×${d.stack}</small></label>` +
+      box("k" + i, "", d.label + " stacks") + box("d" + i, "", d.label + " loose coins") +
+      `<span class="sub" id="s${i}">$0.00</span>`
+    : `<label for="d${i}">${d.label}</label>` + box("d" + i, "wide", d.label + " notes") +
+      `<span class="sub" id="s${i}">$0.00</span>`;
   rowsEl.appendChild(row);
 });
 
-// A count must be blank or a whole number. Anything else is flagged, not guessed at.
-function readCount(i) {
-  const el = document.getElementById("d" + i);
+// A box must be blank or a whole number. Anything else is flagged, not guessed at.
+function readBox(id) {
+  const el = document.getElementById(id);
+  if (!el) return 0;
   const s = el.value.trim();
   const ok = s === "" || /^\d{1,6}$/.test(s);
   el.classList.toggle("bad", !ok);
@@ -195,7 +216,10 @@ function readFloat() {
 }
 
 function update() {
-  const counts = DENOMS.map((_, i) => readCount(i));
+  // Total coins of each kind = stacks × stack size + loose
+  const loose = DENOMS.map((_, i) => readBox("d" + i));
+  const stacks = DENOMS.map((d, i) => d.stack ? readBox("k" + i) : 0);
+  const counts = DENOMS.map((d, i) => loose[i] + stacks[i] * (d.stack || 0));
   const badCount = counts.some(Number.isNaN);
   let total = 0;
   DENOMS.forEach((d, i) => {
@@ -263,7 +287,7 @@ function update() {
 
 document.getElementById("form").addEventListener("input", update);
 document.getElementById("clear").addEventListener("click", () => {
-  DENOMS.forEach((_, i) => { document.getElementById("d" + i).value = ""; });
+  document.querySelectorAll("#rows input").forEach(el => { el.value = ""; });
   update();
 });
 update();
