@@ -37,6 +37,14 @@
   .row.head .name { text-align: left; font-weight: 700; color: var(--text); font-size: 0.9rem; }
   .row label small { display: block; color: var(--muted); font-size: 0.7rem; line-height: 1; }
   li small { display: block; color: var(--muted); font-size: 0.8rem; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+  thead th { color: var(--muted); font-size: 0.8rem; font-weight: 600; }
+  tbody th { text-align: left; font-weight: 600; }
+  td { font-size: 1.1rem; font-weight: 700; }
+  td small { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+  td.zero { color: var(--muted); font-weight: 400; }
+  tfoot th, tfoot td { border-bottom: 0; font-size: 1rem; font-weight: 700; }
   .row .sub { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
   .floatrow { display: flex; align-items: center; gap: 10px; }
   .floatrow label { flex: 1; font-weight: 600; }
@@ -88,6 +96,8 @@
   </form>
 
   <div class="card" id="result"></div>
+
+  <div class="card" id="split" hidden></div>
 
   <button type="button" id="clear">Clear counts</button>
   <p class="muted">Nothing is saved. Closing or refreshing the page wipes the counts.</p>
@@ -169,6 +179,28 @@ function solve(den, cnt, target) {
 const money = c => (c / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" });
 const rowsEl = document.getElementById("rows");
 const resultEl = document.getElementById("result");
+const splitEl = document.getElementById("split");
+
+// Float vs banking table: every denomination, how many stay in the till and how many go to the bank.
+// Call with no arguments to hide it.
+function renderSplit(counts, pulled) {
+  if (!counts) { splitEl.hidden = true; splitEl.innerHTML = ""; return; }
+  const cell = (n, cents) => `<td class="${n ? "" : "zero"}">${n}<small>${money(n * cents)}</small></td>`;
+  let rows = "", tillTotal = 0, bankTotal = 0;
+  DENOMS.forEach((d, i) => {
+    const bank = pulled ? pulled[i] : 0, till = counts[i] - bank;
+    tillTotal += till * d.cents;
+    bankTotal += bank * d.cents;
+    rows += `<tr><th scope="row">${d.label}</th>${cell(till, d.cents)}${cell(bank, d.cents)}</tr>`;
+  });
+  splitEl.innerHTML =
+    `<h2>Float vs banking</h2><table>` +
+    `<thead><tr><th scope="col" style="text-align:left">Denomination</th><th scope="col">Float (till)</th><th scope="col">Banking</th></tr></thead>` +
+    `<tbody>${rows}</tbody>` +
+    `<tfoot><tr><th scope="row" style="text-align:left">Total</th><td id="tillTotal">${money(tillTotal)}</td><td id="bankTotal">${money(bankTotal)}</td></tr></tfoot>` +
+    `</table>`;
+  splitEl.hidden = false;
+}
 const totalEl = document.getElementById("total");
 const floatEl = document.getElementById("float");
 
@@ -216,6 +248,7 @@ function readFloat() {
 }
 
 function update() {
+  renderSplit(); // hidden unless a valid count gets through to a result below
   // Total coins of each kind = stacks × stack size + loose
   const loose = DENOMS.map((_, i) => readBox("d" + i));
   const stacks = DENOMS.map((d, i) => d.stack ? readBox("k" + i) : 0);
@@ -246,10 +279,12 @@ function update() {
   if (excess < 0) {
     resultEl.innerHTML = `<div class="status warn">Till is ${money(-excess)} short of the float.</div>` +
       `<div class="muted">Nothing to bank.</div>`;
+    renderSplit(counts, null);
     return;
   }
   if (excess === 0) {
     resultEl.innerHTML = `<div class="status good">Till is exactly on the float. Nothing to pull.</div>`;
+    renderSplit(counts, null);
     return;
   }
   if (excess > 5000000) { // more than $50,000 over the float is almost certainly a typo
@@ -283,6 +318,7 @@ function update() {
   html += `<li><span>Left in till</span><span>${money(total - pulledCents)}</span></li>`;
   html += "</ul>";
   resultEl.innerHTML = html;
+  renderSplit(counts, pulled);
 }
 
 document.getElementById("form").addEventListener("input", update);
